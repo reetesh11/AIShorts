@@ -4,7 +4,8 @@ agent speaks the same numbers. Defaults preserve the original short-form
 behaviour when the state carries no format (e.g. main.py CLI).
 """
 
-_WORDS_PER_MINUTE = 150          # natural spoken pace
+_WORDS_PER_MINUTE = 175          # calibrated: edge-tts speaks ~160 wpm effective, and the
+                                 # screenplay agent compresses the script into shorter lines
 _SECONDS_PER_SCENE = 12          # one visual beat every ~12s
 
 

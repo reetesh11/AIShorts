@@ -14,15 +14,17 @@ import imageio_ffmpeg
 
 from graph.state import ShortsState
 
+# Rates kept modest: aggressive boosts (+28%) made narration feel rushed and
+# compressed total runtime well below the target duration
 TONE_PROSODY: dict[str, tuple[str, str]] = {
-    "excited":    ("+28%", "+10Hz"),
-    "mysterious": ("-22%", "-5Hz"),
-    "dramatic":   ("-12%", "-3Hz"),
-    "energetic":  ("+22%", "+6Hz"),
-    "calm":       ("-8%",  "+0Hz"),
-    "warm":       ("+5%",  "+2Hz"),
-    "inspiring":  ("+12%", "+4Hz"),
-    "neutral":    ("+10%", "+0Hz"),
+    "excited":    ("+16%", "+8Hz"),
+    "mysterious": ("-14%", "-5Hz"),
+    "dramatic":   ("-8%",  "-3Hz"),
+    "energetic":  ("+12%", "+5Hz"),
+    "calm":       ("-6%",  "+0Hz"),
+    "warm":       ("+4%",  "+2Hz"),
+    "inspiring":  ("+8%",  "+3Hz"),
+    "neutral":    ("+5%",  "+0Hz"),
 }
 
 

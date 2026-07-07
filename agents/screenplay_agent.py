@@ -32,6 +32,13 @@ class ScreenplayResponse(BaseModel):
         description="One consistent art style for ALL images. "
                     "e.g. 'vibrant 3D cartoon style' or 'cinematic photorealistic style'"
     )
+    recurring_character: str = Field(
+        default="",
+        description="If the video has a recurring subject/character, one precise visual "
+                    "description used identically in every scene: species/type, colors, "
+                    "size, distinguishing features. Empty string if no recurring subject. "
+                    "e.g. 'a coral-red octopus with oversized amber eyes and pale suction cups'"
+    )
     scene_plans: list[ScenePlanModel] = Field(description="Scene plans in order, matching the requested count")
 
 
@@ -47,6 +54,8 @@ Scene planning rules:
 - Final scene = CTA (warm, direct, human)
 - TOTAL duration across all scenes = ~{duration_sec} seconds
 - Each scene has 1-3 SHORT voiceover lines (not long paragraphs)
+- Preserve the script's content across the voiceover lines — do NOT compress or
+  summarise it; the spoken lines together must cover ~{duration_sec} seconds of audio
 - Assign tone PER LINE based on emotional feel of that specific sentence
 - Image descriptions must be cinematic and specific enough for an AI image generator
 - Choose transitions that serve the content:
@@ -55,7 +64,10 @@ Scene planning rules:
     fade     = emotional weight, topic shifts
     zoom_in  = building suspense, reveals
     zoom_out = establishing context, big picture
-- Art style MUST be consistent across all scenes"""),
+- Art style MUST be consistent across all scenes
+- If the same subject/character appears in multiple scenes, define it ONCE in
+  recurring_character with precise visual details — it will be repeated verbatim
+  to the image generator so the character looks identical in every scene"""),
     ("human", """Research context:
 {research_summary}
 
@@ -94,6 +106,7 @@ def screenplay_node(state: ShortsState) -> dict:
         })
         return {
             "art_style": style_override or result.art_style,
+            "recurring_character": result.recurring_character,
             "scene_plans": [s.model_dump() for s in result.scene_plans],
         }
     except Exception as e:

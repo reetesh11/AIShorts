@@ -251,12 +251,25 @@ def run_movie_mode(cfg: dict):
 
     art_style = _choose_style(cfg, allow_auto=True)
 
+    music_idx = _choose(
+        "Background music under the voiceover?",
+        [("Soft ambient bed (Recommended)", "Auto-generated to match the video's mood — free, no files needed."),
+         ("My own music file", "Provide an audio file; mixed under the narration."),
+         ("None", "Voiceover only.")],
+    )
+    music_path, music_bed = "", ""
+    if music_idx == 0:
+        music_bed = "auto"
+    elif music_idx == 1:
+        music_path = str(_ask_file("Path to your music/audio file", AUDIO_EXTENSIONS))
+
     if not _confirm_summary([
         ("Mode:",     "AutoPilot"),
         ("Topic:",    topic),
         ("Format:",   f"{FORMATS[fmt_idx]['name']}  (~{target_duration // 60} min)"
                       if video_format == "long" else FORMATS[fmt_idx]["name"]),
         ("Style:",    art_style or "Auto (AI decides)"),
+        ("Music:",    "ambient bed (auto)" if music_bed else (music_path or "none")),
         ("Credits:",  f"{len(credits)} line(s)" if credits else "none"),
     ]):
         print("Cancelled.")
@@ -274,6 +287,8 @@ def run_movie_mode(cfg: dict):
         "video_format": video_format,
         "target_duration_sec": target_duration,
         "credits": credits,
+        "music_path": music_path,
+        "music_bed": music_bed,
         "art_style_override": art_style,
         "errors": [],
         "generated_images": [],

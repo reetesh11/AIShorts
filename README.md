@@ -35,11 +35,13 @@ Timing: with music only, scene durations are treated as weights and scaled so th
 
 ## What it produces
 
-- AI-researched, SEO-optimised script with viral hook (AutoPilot) — or your screenplay, parsed faithfully (Director's Cut)
-- One AI-generated image per scene (FLUX via Pollinations, or Imagen 3) — portrait 9:16 for Shorts, landscape 16:9 for long-form; ~1 scene per 12 seconds of video
-- Voiceover with per-line tone prosody (excited, dramatic, calm, etc.), and/or your own music track
+- AI-researched, SEO-optimised script with viral hook (AutoPilot) — or your screenplay, parsed faithfully (Director's Cut); script length is enforced in code (~150 words per minute of video)
+- One AI-generated image per scene (FLUX via Pollinations, or Imagen 3) — portrait 9:16 for Shorts, landscape 16:9 for long-form; a **recurring-character sheet** plus a run-constant seed keeps the protagonist visually consistent across scenes
+- **Ken Burns motion** on every scene: `zoom_in`/`zoom_out` from the screenplay are rendered for real, other scenes get a gentle alternating drift — no static frames
+- Voiceover with per-line tone prosody (excited, dramatic, calm, etc.), plus background music: your own track or a **free auto-generated ambient bed** matched to the video's mood
 - Final MP4 with per-scene transitions, karaoke-style captions (active-word highlighted yellow), and an end-credits card for long-form videos
 - YouTube metadata (AutoPilot): 3 title options, full description, hashtags, thumbnail prompt
+- Failed scene images are retried, cached across reruns (resume), and fall back to a neighbouring scene's image rather than breaking sync
 
 ## Pipelines
 

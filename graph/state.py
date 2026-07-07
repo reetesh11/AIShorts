@@ -55,6 +55,7 @@ class ShortsState(TypedDict):
     # ── Director mode input
     screenplay_text: str            # raw free-form screenplay
     music_path: str                 # background music track ("" = none)
+    music_bed: str                  # "auto" = synthesize an ambient bed at stitch time
     narration_enabled: bool         # speak screenplay narration lines via TTS
 
     # ── Research agent
@@ -74,6 +75,7 @@ class ShortsState(TypedDict):
 
     # ── Screenplay agent (central plan)
     art_style: str
+    recurring_character: str        # character sheet repeated in every image prompt ("" = none)
     scene_plans: list[ScenePlan]
 
     # ── Image prompt agent

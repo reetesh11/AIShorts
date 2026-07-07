@@ -123,12 +123,48 @@ def _make_caption_processor(chunks: list[dict], font_size: int, w: int, h: int):
     return process
 
 
+_MOTION_MAX_ZOOM = 1.12   # head-room the source is upscaled by for zoom/pan
+_DRIFT_SPAN = (1.02, 1.09)
+
+
+def _make_motion_frame_fn(img_path: str, w: int, h: int,
+                          transition: str, scene_index: int, duration: float):
+    """Ken Burns: animate a crop window over an upscaled still.
+    zoom_in/zoom_out honour the screenplay; other scenes get a gentle
+    alternating drift so no frame is ever static."""
+    big_w, big_h = int(w * _MOTION_MAX_ZOOM), int(h * _MOTION_MAX_ZOOM)
+    big = Image.open(img_path).convert("RGB").resize((big_w, big_h), Image.LANCZOS)
+
+    lo, hi = _DRIFT_SPAN
+    if transition == "zoom_in":
+        s0, s1 = _MOTION_MAX_ZOOM, 1.0
+    elif transition == "zoom_out":
+        s0, s1 = 1.0, _MOTION_MAX_ZOOM
+    elif scene_index % 2 == 0:
+        s0, s1 = lo, hi
+    else:
+        s0, s1 = hi, lo
+
+    def make_frame(t):
+        p = min(max(t / duration, 0.0), 1.0) if duration > 0 else 0.0
+        p = p * p * (3 - 2 * p)             # smoothstep ease in-out
+        s = s0 + (s1 - s0) * p              # window scale: s=1 → tightest crop (max zoom)
+        win_w = min(int(w * s), big_w)
+        win_h = min(int(h * s), big_h)
+        x = (big_w - win_w) // 2
+        y = (big_h - win_h) // 2
+        frame = big.crop((x, y, x + win_w, y + win_h)).resize((w, h), Image.BILINEAR)
+        return np.array(frame)
+
+    return make_frame
+
+
 @register_renderer("moviepy")
 class MoviepyRenderer(VideoRenderer):
 
     def render(self, spec: RenderSpec) -> str:
         from moviepy.editor import (
-            AudioFileClip, CompositeAudioClip, ImageClip,
+            AudioFileClip, CompositeAudioClip, ImageClip, VideoClip,
             concatenate_audioclips, concatenate_videoclips,
         )
         from moviepy.audio.fx.all import audio_fadeout, volumex
@@ -141,7 +177,14 @@ class MoviepyRenderer(VideoRenderer):
 
         clips = []
         for i, (scene, img_path) in enumerate(zip(spec.scenes, resized)):
-            clip = ImageClip(img_path).set_duration(scene.duration)
+            if spec.motion and scene.motion:
+                clip = VideoClip(
+                    _make_motion_frame_fn(img_path, spec.width, spec.height,
+                                          scene.transition_in, i, scene.duration),
+                    duration=scene.duration,
+                )
+            else:
+                clip = ImageClip(img_path).set_duration(scene.duration)
 
             if scene.word_timings:
                 chunks = _build_chunks(scene.word_timings, chunk_size=4)

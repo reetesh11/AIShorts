@@ -128,6 +128,8 @@ Produces the scene count requested by `format_spec` (~1 scene per 12s: 5–6 for
 
 The `art_style` field (e.g. *"vibrant 3D cartoon"*) is locked here and enforced across all subsequent image prompts for visual consistency. When the user picked a style in the studio, `art_style_override` wins and the model is instructed to plan scenes in that exact style.
 
+The agent also emits a **`recurring_character` sheet** — one precise visual description of the protagonist (colors, features) — which `image_prompt_agent` repeats verbatim in every prompt and `image_gen_agent` pairs with a run-constant seed, so the character looks the same in every scene.
+
 ---
 
 ### 5. `image_prompt_agent`
@@ -219,6 +221,7 @@ Video assembly is behind a `VideoRenderer` interface. A renderer receives a full
 
 `MoviepyRenderer` (default, moviepy 1.x + Pillow + NumPy):
 - Images resized/cropped to the exact video dimensions preserving aspect ratio with a centre crop
+- **Ken Burns motion** (`video.motion`): each scene animates a crop window over a 12%-upscaled still with smoothstep easing — `zoom_in`/`zoom_out` honour the screenplay, other scenes alternate a gentle drift; the credits card stays static
 - Per-scene transitions: `dissolve`/`fade` use `crossfadein(0.4s)`; `cut` is an instant splice
 - **Karaoke captions**: 4-word chunks rendered with Pillow at 76% height; the currently-spoken word is highlighted yellow, others white, all with black stroke for legibility
 - Background music is looped or trimmed to the video length with a fade-out, and composited with per-scene voiceover when both exist

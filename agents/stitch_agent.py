@@ -183,7 +183,16 @@ def stitch_node(state: ShortsState) -> dict:
                 image_path=card_path,
                 duration=credits_duration,
                 transition_in="fade",
+                motion=False,
             ))
+
+        # Auto-generated ambient bed (AutoPilot opt-in) — sized to the final cut
+        if not music_path and state.get("music_bed") == "auto" and scene_audios:
+            from agents.music_bed import generate_music_bed, mood_from_scene_plans
+            mood = mood_from_scene_plans(scene_plans)
+            total = sum(s.duration for s in scenes)
+            print(f"  Generating ambient music bed ({mood})...")
+            music_path = generate_music_bed(mood, total + 1, output_dir / "music_bed.wav")
 
         music_volume = 1.0
         if music_path and scene_audios:
@@ -199,12 +208,23 @@ def stitch_node(state: ShortsState) -> dict:
             caption_font_size=vid_cfg.get("caption_font_size", 58),
             music_path=music_path,
             music_volume=music_volume,
+            motion=vid_cfg.get("motion", True),
         )
 
         renderer = get_renderer(vid_cfg.get("renderer", "moviepy"))
         video_path = renderer.render(spec)
         print(f"  Video saved: {video_path}")
-        return {"video_path": video_path}
+
+        result: dict = {"video_path": video_path}
+        target = state.get("target_duration_sec") or 0
+        if target:
+            actual = _probe_duration(video_path)
+            if actual < target * 0.6:
+                result["errors"] = [
+                    f"stitch_agent: video is {actual:.0f}s but the target was ~{target}s — "
+                    f"the script likely ran short"
+                ]
+        return result
 
     except Exception as e:
         return {"errors": [f"stitch_agent: {e}"], "video_path": ""}

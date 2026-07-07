@@ -41,7 +41,7 @@ Target audience: {target_audience}
 Unique angle: {unique_angle}
 Key facts to weave in: {key_facts}
 Research context: {research_summary}
-
+{revision_note}
 Write the script."""),
 ])
 
@@ -52,20 +52,41 @@ def script_node(state: ShortsState) -> dict:
     chain = SCRIPT_PROMPT | llm.with_structured_output(ScriptResponse)
 
     spec = format_spec(state)
+    inputs = {
+        "topic": state["topic"],
+        "target_audience": state.get("target_audience", "general audience"),
+        "unique_angle": state.get("unique_angle", ""),
+        "key_facts": "\n".join(f"- {f}" for f in state.get("key_facts", [])),
+        "research_summary": state.get("research_summary", ""),
+        "format_label": spec["format_label"],
+        "duration_sec": spec["duration_sec"],
+        "word_min": spec["word_min"],
+        "word_max": spec["word_max"],
+        "revision_note": "",
+    }
 
     try:
         print("  Writing script...")
-        result: ScriptResponse = chain.invoke({
-            "topic": state["topic"],
-            "target_audience": state.get("target_audience", "general audience"),
-            "unique_angle": state.get("unique_angle", ""),
-            "key_facts": "\n".join(f"- {f}" for f in state.get("key_facts", [])),
-            "research_summary": state.get("research_summary", ""),
-            "format_label": spec["format_label"],
-            "duration_sec": spec["duration_sec"],
-            "word_min": spec["word_min"],
-            "word_max": spec["word_max"],
-        })
+        result: ScriptResponse = chain.invoke(inputs)
+
+        # LLMs routinely miss word targets — count in code and retry once
+        words = len(result.full_script.split())
+        if not (spec["word_min"] <= words <= spec["word_max"]):
+            direction = "expand it with more detail" if words < spec["word_min"] else "trim the filler"
+            print(f"  Script is {words} words (target {spec['word_min']}-{spec['word_max']}) — revising...")
+            inputs["revision_note"] = (
+                f"\nIMPORTANT: Your previous draft was {words} words, but the script MUST be "
+                f"{spec['word_min']}-{spec['word_max']} words — {direction} while keeping the "
+                f"hook and CTA strong.\n"
+            )
+            retry = chain.invoke(inputs)
+            retry_words = len(retry.full_script.split())
+            # Keep whichever draft lands closer to the target
+            target = spec["word_target"]
+            if abs(retry_words - target) < abs(words - target):
+                result, words = retry, retry_words
+            print(f"  Final script: {words} words")
+
         return {
             "hook": result.hook,
             "full_script": result.full_script,

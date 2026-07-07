@@ -43,6 +43,12 @@ class ParsedSceneModel(BaseModel):
 
 class ScreenplayParseResponse(BaseModel):
     title: str = Field(description="Short title for the film, from the screenplay or inferred")
+    recurring_character: str = Field(
+        default="",
+        description="If the screenplay features a recurring subject/character, one precise "
+                    "visual description (from the author's descriptions): type, colors, "
+                    "distinguishing features. Empty string if none.",
+    )
     scene_plans: list[ParsedSceneModel] = Field(description="All scenes in screenplay order")
 
 
@@ -94,7 +100,10 @@ def screenplay_parser_node(state: ShortsState) -> dict:
         total = sum(s["duration_hint"] for s in scene_plans)
         print(f"  Parsed {len(scene_plans)} scenes (~{total:.0f}s): {result.title}")
 
-        update: dict = {"scene_plans": scene_plans}
+        update: dict = {
+            "scene_plans": scene_plans,
+            "recurring_character": result.recurring_character,
+        }
         # The user's chosen style is the source of truth; parser never sets one
         art_style = state.get("art_style_override", "")
         if art_style:

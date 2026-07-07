@@ -62,12 +62,13 @@ tts:
   voice: "en-US-AriaNeural"
   volume: "+0%"
 
-# Director mode: background music mixing
+# Background music mixing (user file or auto-generated ambient bed)
 music:
   bg_volume: 0.25              # music level under TTS narration (1.0 when music-only)
 
 video:
   renderer: moviepy            # video assembly backend (see renderers/)
+  motion: true                 # Ken Burns zoom/drift on scene images
   max_long_minutes: 5          # cap for long-form videos (scene count, rate limits)
   width: 1080                  # shorts default 9:16; studio switches to 1920x1080 for long-form
   height: 1920

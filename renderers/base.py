@@ -20,6 +20,7 @@ class SceneSpec:
     transition_in: str = "dissolve"     # dissolve|cut|fade|zoom_in|zoom_out
     audio_path: str | None = None       # per-scene voiceover (None = silent scene)
     word_timings: list[dict] = field(default_factory=list)  # [{word,start,end}] relative to scene start; empty = no captions
+    motion: bool = True                 # Ken Burns zoom/drift (False = static, e.g. credits card)
 
 
 @dataclass
@@ -33,6 +34,7 @@ class RenderSpec:
     caption_font_size: int = 58
     music_path: str | None = None       # background track, trimmed/looped to video length
     music_volume: float = 1.0           # 1.0 when music-only; lower (e.g. 0.25) under voiceover
+    motion: bool = True                 # master switch for Ken Burns motion (config video.motion)
 
 
 class VideoRenderer(ABC):

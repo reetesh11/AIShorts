@@ -33,7 +33,7 @@ Prompt rules:
 - Each scene should visually contrast slightly with the previous for visual variety
 - Match the emotional tone of the scene's voiceover"""),
     ("human", """Art style for ALL images: {art_style}
-
+{character_rule}
 Scenes to illustrate:
 {scenes_text}
 
@@ -65,12 +65,20 @@ def image_prompt_node(state: ShortsState) -> dict:
     from agents.format_spec import format_spec
     spec = format_spec(state)
 
+    recurring = state.get("recurring_character", "").strip()
+    character_rule = (
+        f"\nRecurring character — in EVERY prompt that features them, include this "
+        f"description WORD FOR WORD (do not paraphrase): {recurring}\n"
+        if recurring else ""
+    )
+
     try:
         print("  Crafting image prompts...")
         result: ImagePromptsResponse = chain.invoke({
             "art_style": art_style,
             "scenes_text": scenes_text,
             "orientation_rule": spec["orientation_rule"],
+            "character_rule": character_rule,
         })
 
         prompts = [

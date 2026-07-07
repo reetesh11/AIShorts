@@ -48,7 +48,9 @@ Hook: {hook}
 Full script:
 {full_script}
 
-CTA: {cta}"""),
+CTA: {cta}
+
+Actual word count (computed, do not estimate it yourself): {actual_words}"""),
 ])
 
 
@@ -75,6 +77,7 @@ def quality_gate_node(state: ShortsState) -> dict:
             "duration_sec": spec["duration_sec"],
             "word_floor": int(spec["word_target"] * 0.65),
             "word_ceiling": int(spec["word_target"] * 1.15),
+            "actual_words": len(state.get("full_script", "").split()),
         })
 
         print(f"  Quality → hook:{result.hook_score}/10  pacing:{result.pacing_score}/10  "
