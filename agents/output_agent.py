@@ -66,6 +66,12 @@ def output_node(state: ShortsState) -> dict:
     if state.get("music_path"):
         lines += [f"**Music:** `{state['music_path']}`", ""]
 
+    if state.get("credits"):
+        lines += ["## Credits", ""]
+        for c in state["credits"]:
+            lines.append(f"- {c.get('role', '')}: {c.get('name', '')}")
+        lines.append("")
+
     lines += ["## Screenplay", ""]
 
     for scene in scene_plans:

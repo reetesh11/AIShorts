@@ -1,9 +1,11 @@
 # AI Shorts Agent
 
-Generate complete 60-second YouTube Shorts with a multi-agent LangGraph pipeline — two modes:
+Generate complete YouTube videos with a multi-agent LangGraph pipeline — two modes:
 
-- **Movie mode** — give a topic; AI researches, scripts, storyboards, and produces the video.
-- **Director mode** — you provide a free-form screenplay text file and a music/audio file; AI generates the visuals, applies your transitions, and lays your music over the video (optionally speaking your narration lines on top).
+- **AutoPilot** — type an idea, get a finished video: research, script, visuals, voiceover and captions.
+- **Director's Cut** — your screenplay, your soundtrack: provide a free-form screenplay text file and a music/audio file; AI generates the visuals, applies your transitions, and lays your music over the video (optionally speaking your narration lines on top).
+
+Both modes support **Shorts (~60s, vertical 9:16)** and **long-form (up to 5 minutes, landscape 16:9)** with end credits.
 
 **Free by default** — Groq LLMs (free tier) + Pollinations.ai images (no key needed) + edge-tts.
 
@@ -13,9 +15,9 @@ Generate complete 60-second YouTube Shorts with a multi-agent LangGraph pipeline
 python studio.py
 ```
 
-The studio walks you through everything: pick a mode, provide the topic (movie) or screenplay + music files (director), then choose an image style (modern, caricature, 3D cartoon, anime, photorealistic, cinematic, watercolor, cyberpunk — or auto in movie mode). It ends with the final `.mp4` path.
+The studio walks you through everything: pick a mode, provide the topic (AutoPilot) or screenplay + music files (Director's Cut), choose Short or long-form (with a tentative length in minutes), add end-credit names for long videos, and pick an image style (modern, caricature, 3D cartoon, anime, photorealistic, cinematic, watercolor, cyberpunk — or auto in AutoPilot). A review screen confirms everything before generation starts, and it ends with the final `.mp4` path.
 
-### Director mode screenplay format
+### Director's Cut screenplay format
 
 Free-form text — an LLM parses it. Scene durations and transitions are honored when stated:
 
@@ -42,11 +44,13 @@ Timing: with music only, scene durations are treated as weights and scaled so th
 ## Pipelines
 
 ```
-Movie:    research → script → quality_gate → screenplay → image_prompt
-                   → image_gen → voiceover → metadata → stitch → output
+AutoPilot:      research → script → quality_gate → screenplay → image_prompt
+                         → image_gen → voiceover → metadata → stitch → output
 
-Director: parse_screenplay → image_prompt → image_gen [→ voiceover] → stitch → output
+Director's Cut: parse_screenplay → image_prompt → image_gen [→ voiceover] → stitch → output
 ```
+
+Script length, scene count, research depth, and image orientation all scale with the chosen video length (via `agents/format_spec.py`): a Short targets ~150 words and 5–6 scenes; a 5-minute video targets ~750 words and ~25 scenes in 16:9.
 
 | Agent | Role | Default model |
 |---|---|---|

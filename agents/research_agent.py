@@ -21,7 +21,7 @@ Rules:
 - Identify the angle that makes someone stop scrolling
 - Be specific: use numbers, names, dates where possible
 - Flag any common myths about this topic the script should avoid"""),
-    ("human", """Research this topic for a 60-second YouTube Short.
+    ("human", """Research this topic for a {format_label} (~{duration_sec} seconds).
 
 Topic: {topic}
 Maximum summary words: {max_words}
@@ -31,16 +31,24 @@ Provide a concise research brief."""),
 
 
 def research_node(state: ShortsState) -> dict:
+    from agents.format_spec import format_spec
+
     cfg = state["cfg"]
     llm = get_llm(cfg["agents"]["research"])
     chain = RESEARCH_PROMPT | llm.with_structured_output(ResearchResponse)
-    max_words = cfg.get("research", {}).get("max_words", 100)
+
+    spec = format_spec(state)
+    base_words = cfg.get("research", {}).get("max_words", 100)
+    # Longer videos need deeper source material — scale with length, capped
+    max_words = min(int(base_words * max(spec["minutes"], 1)), 400)
 
     try:
         print("  Researching topic...")
         result: ResearchResponse = chain.invoke({
             "topic": state["topic"],
             "max_words": max_words,
+            "format_label": spec["format_label"],
+            "duration_sec": spec["duration_sec"],
         })
         return {
             "research_summary": result.summary,

@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 from langchain_core.prompts import ChatPromptTemplate
 from providers.llm_factory import get_llm
+from agents.format_spec import format_spec
 from graph.state import ShortsState
 
 
@@ -10,8 +11,8 @@ class ScriptResponse(BaseModel):
                     "Use question, shocking stat, or 'what if' format."
     )
     full_script: str = Field(
-        description="Complete 45-60 second script including hook, body, and CTA. "
-                    "~120-150 words. Written to be spoken, not read."
+        description="Complete script including hook, body, and CTA, matching the "
+                    "requested word count. Written to be spoken, not read."
     )
     cta: str = Field(
         description="Call-to-action at the end (follow, comment, share)."
@@ -19,7 +20,7 @@ class ScriptResponse(BaseModel):
 
 
 SCRIPT_PROMPT = ChatPromptTemplate.from_messages([
-    ("system", """You are a YouTube Shorts creator with millions of subscribers.
+    ("system", """You are a YouTube creator with millions of subscribers.
 You know exactly what makes people stop scrolling and watch to the end.
 
 Script rules:
@@ -29,16 +30,19 @@ Script rules:
   Use "you" to address the viewer. Short punchy sentences. Conversational tone.
 - Payoff: give the viewer something valuable — a fact they didn't know, a perspective shift.
 - CTA: end with one clear action. Don't ask for multiple things.
-- Total: 120-150 words, 45-60 seconds spoken at natural pace.
+- Total: {word_min}-{word_max} words, ~{duration_sec} seconds spoken at natural pace.
+- For longer videos, structure the body as clear chapters that each build on the last;
+  re-hook the viewer every 30-45 seconds with a new question or surprising turn.
 - Integrate the key facts naturally — don't just list them.
 - No filler. Every sentence must earn its place."""),
-    ("human", """Topic: {topic}
+    ("human", """Format: {format_label}
+Topic: {topic}
 Target audience: {target_audience}
 Unique angle: {unique_angle}
 Key facts to weave in: {key_facts}
 Research context: {research_summary}
 
-Write the YouTube Shorts script."""),
+Write the script."""),
 ])
 
 
@@ -46,6 +50,8 @@ def script_node(state: ShortsState) -> dict:
     cfg = state["cfg"]
     llm = get_llm(cfg["agents"]["script"])
     chain = SCRIPT_PROMPT | llm.with_structured_output(ScriptResponse)
+
+    spec = format_spec(state)
 
     try:
         print("  Writing script...")
@@ -55,6 +61,10 @@ def script_node(state: ShortsState) -> dict:
             "unique_angle": state.get("unique_angle", ""),
             "key_facts": "\n".join(f"- {f}" for f in state.get("key_facts", [])),
             "research_summary": state.get("research_summary", ""),
+            "format_label": spec["format_label"],
+            "duration_sec": spec["duration_sec"],
+            "word_min": spec["word_min"],
+            "word_max": spec["word_max"],
         })
         return {
             "hook": result.hook,

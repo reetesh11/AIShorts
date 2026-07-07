@@ -48,6 +48,9 @@ class ShortsState(TypedDict):
     cfg: dict
     mode: str                       # movie | director
     art_style_override: str         # user-selected image style phrase ("" = let AI choose)
+    video_format: str               # short (9:16, ~60s) | long (16:9, up to 5 min)
+    target_duration_sec: int        # tentative video length chosen by the user
+    credits: list[dict]             # end-card credits: [{role, name}], empty = no credits
 
     # ── Director mode input
     screenplay_text: str            # raw free-form screenplay

@@ -4,16 +4,20 @@
 
 The system is a **sequential multi-agent pipeline** built on LangGraph. Each agent is a pure function that reads from a shared state dict and returns a partial update. No agent modifies state directly — updates are merged by the graph runtime after each node completes.
 
-There are two entry pipelines, selected interactively by `studio.py` (or movie mode via `main.py`):
+There are two entry pipelines, selected interactively by `studio.py` (or AutoPilot via `main.py`):
 
-- **Movie mode** (`graph/pipeline.py`) — a topic string enters; AI researches, scripts, and storyboards everything.
-- **Director mode** (`graph/director_pipeline.py`) — the user supplies a free-form screenplay text file and a music track; a parser agent replaces the research/script/screenplay agents, and the user's music becomes the soundtrack:
+- **AutoPilot** (`graph/pipeline.py`) — a topic string enters; AI researches, scripts, and storyboards everything.
+- **Director's Cut** (`graph/director_pipeline.py`) — the user supplies a free-form screenplay text file and a music track; a parser agent replaces the research/script/screenplay agents, and the user's music becomes the soundtrack:
 
 ```
 parse_screenplay → image_prompt → image_gen [→ voiceover] → stitch → output
 ```
 
-In both modes the user can pick the image style up front (`image_styles` presets in config); the choice is carried as `art_style_override` and enforced across all image prompts. Video assembly is delegated to a pluggable renderer layer (`renderers/`).
+In both modes the user picks the image style up front (`image_styles` presets in config); the choice is carried as `art_style_override` and enforced across all image prompts. Video assembly is delegated to a pluggable renderer layer (`renderers/`).
+
+### Video formats
+
+The studio asks whether the video is a **Short** (~60s, vertical 9:16) or **long-form** (tentative minutes, capped at `video.max_long_minutes`, landscape 1920×1080). `agents/format_spec.py` converts the choice into shared targets consumed by the text agents — script word range (~150 words/min), quality-gate approval range, scene count (~1 scene per 12s), research depth, and the image-prompt orientation rule. Long-form videos can carry **end credits**: role/name pairs collected in the studio, rendered by `stitch_agent` as a fade-in card appended after the last scene (in music-only Director's Cut runs the scene fitting reserves time so the credits play over the music).
 
 ---
 

@@ -32,18 +32,20 @@ class ScreenplayResponse(BaseModel):
         description="One consistent art style for ALL images. "
                     "e.g. 'vibrant 3D cartoon style' or 'cinematic photorealistic style'"
     )
-    scene_plans: list[ScenePlanModel] = Field(description="5-6 scene plans in order")
+    scene_plans: list[ScenePlanModel] = Field(description="Scene plans in order, matching the requested count")
 
 
 SCREENPLAY_PROMPT = ChatPromptTemplate.from_messages([
-    ("system", """You are an award-winning YouTube Shorts director.
+    ("system", """You are an award-winning YouTube director.
 Your job is to turn a script into a precise visual-audio scene plan.
 
 Scene planning rules:
+- Create {scene_min}-{scene_max} scenes
 - Scene 1 = hook (≤5 seconds, visually shocking/beautiful to match the hook line)
-- Scene 2-5 = body (build knowledge, maintain energy)
+- Middle scenes = body (build knowledge, maintain energy; for longer videos give each
+  chapter of the script its own visual sequence)
 - Final scene = CTA (warm, direct, human)
-- TOTAL duration across all scenes = 45-60 seconds
+- TOTAL duration across all scenes = ~{duration_sec} seconds
 - Each scene has 1-3 SHORT voiceover lines (not long paragraphs)
 - Assign tone PER LINE based on emotional feel of that specific sentence
 - Image descriptions must be cinematic and specific enough for an AI image generator
@@ -77,12 +79,18 @@ def screenplay_node(state: ShortsState) -> dict:
         if style_override else ""
     )
 
+    from agents.format_spec import format_spec
+    spec = format_spec(state)
+
     try:
         print("  Planning screenplay...")
         result: ScreenplayResponse = chain.invoke({
             "research_summary": state.get("research_summary", ""),
             "full_script": state.get("full_script", ""),
             "style_instruction": style_instruction,
+            "scene_min": spec["scene_min"],
+            "scene_max": spec["scene_max"],
+            "duration_sec": spec["duration_sec"],
         })
         return {
             "art_style": style_override or result.art_style,

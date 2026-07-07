@@ -15,14 +15,66 @@ import subprocess
 from pathlib import Path
 
 import imageio_ffmpeg
+from PIL import Image, ImageDraw, ImageFont
 
 from graph.state import ShortsState
 from renderers import RenderSpec, SceneSpec, get_renderer
 
 _MIN_SCENE_SECONDS = 1.5
 _DEFAULT_BG_MUSIC_VOLUME = 0.25
+_CREDITS_MAX_SECONDS = 8.0
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+\.?\d*)")
+
+_FONT_PATHS = [
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/Library/Fonts/Arial Bold.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+]
+
+
+def _credits_font(size: int) -> ImageFont.FreeTypeFont:
+    for path in _FONT_PATHS:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            pass
+    return ImageFont.load_default()
+
+
+def _build_credits_card(credits: list[dict], width: int, height: int, out_path: Path) -> str:
+    """Render the end-credits card: role in small caps, name below, centred."""
+    img = Image.new("RGB", (width, height), (10, 10, 12))
+    draw = ImageDraw.Draw(img)
+    role_font = _credits_font(max(height // 40, 22))
+    name_font = _credits_font(max(height // 26, 34))
+
+    entry_gap = int(height * 0.035)
+    entries = []
+    total_h = 0
+    for c in credits:
+        role = c.get("role", "").upper()
+        name = c.get("name", "")
+        rb = draw.textbbox((0, 0), role, font=role_font)
+        nb = draw.textbbox((0, 0), name, font=name_font)
+        eh = (rb[3] - rb[1]) + int(height * 0.008) + (nb[3] - nb[1])
+        entries.append((role, name, rb, nb, eh))
+        total_h += eh + entry_gap
+    total_h -= entry_gap if entries else 0
+
+    y = (height - total_h) // 2
+    for role, name, rb, nb, eh in entries:
+        draw.text(((width - (rb[2] - rb[0])) // 2, y), role,
+                  font=role_font, fill=(160, 160, 165))
+        y += (rb[3] - rb[1]) + int(height * 0.008)
+        draw.text(((width - (nb[2] - nb[0])) // 2, y), name,
+                  font=name_font, fill=(245, 245, 245))
+        y += (nb[3] - nb[1]) + entry_gap
+
+    img.save(out_path)
+    return str(out_path)
 
 
 def _probe_duration(audio_path: str) -> float:
@@ -69,6 +121,7 @@ def stitch_node(state: ShortsState) -> dict:
     topic_slug   = state["topic"][:30].lower().replace(" ", "_").replace("/", "_")
 
     output_dir  = Path(vid_cfg["output_dir"]) / topic_slug
+    output_dir.mkdir(parents=True, exist_ok=True)
     output_path = str(output_dir / "short.mp4")
 
     if not images:
@@ -77,6 +130,9 @@ def stitch_node(state: ShortsState) -> dict:
         return {"errors": ["stitch_agent: no scene audios and no music track"], "video_path": ""}
 
     transition_map = {s["scene_id"]: s.get("transition_in", "dissolve") for s in scene_plans}
+
+    credits = state.get("credits") or []
+    credits_duration = min(2.0 + 1.2 * len(credits), _CREDITS_MAX_SECONDS) if credits else 0.0
 
     try:
         print("  Stitching video...")
@@ -102,10 +158,13 @@ def stitch_node(state: ShortsState) -> dict:
                     word_timings=sa["word_timings"] if has_audio else [],
                 ))
         else:
-            # Music only — fit screenplay duration hints to the track length
+            # Music only — fit screenplay duration hints to the track length,
+            # reserving room for the credits card so it plays over the music too
             music_duration = _probe_duration(music_path)
             plans = scene_plans[: len(images)]
-            durations = _fit_durations_to_music(plans, music_duration)
+            fit_target = max(music_duration - credits_duration,
+                             _MIN_SCENE_SECONDS * len(plans))
+            durations = _fit_durations_to_music(plans, fit_target)
             for img_path, plan, duration in zip(images, plans, durations):
                 scenes.append(SceneSpec(
                     scene_id=plan["scene_id"],
@@ -113,6 +172,18 @@ def stitch_node(state: ShortsState) -> dict:
                     duration=duration,
                     transition_in=plan.get("transition_in", "dissolve"),
                 ))
+
+        if credits:
+            card_path = _build_credits_card(
+                credits, vid_cfg["width"], vid_cfg["height"],
+                output_dir / "credits.png",
+            )
+            scenes.append(SceneSpec(
+                scene_id=(scenes[-1].scene_id + 1) if scenes else 1,
+                image_path=card_path,
+                duration=credits_duration,
+                transition_in="fade",
+            ))
 
         music_volume = 1.0
         if music_path and scene_audios:

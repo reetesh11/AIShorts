@@ -22,20 +22,34 @@ load_dotenv()
 MODES = [
     {
         "key": "movie",
-        "name": "Movie mode",
-        "info": "Give a topic; AI does the rest — researches it, writes a script, "
-                "plans scenes, generates images and voiceover, and assembles a "
-                "captioned ~60s Short.",
+        "name": "AutoPilot",
+        "info": "Type an idea. Get a finished video — research, script, visuals, "
+                "voiceover and captions, all on autopilot.",
     },
     {
         "key": "director",
-        "name": "Director mode",
-        "info": "You are the director: provide a screenplay text file (scene "
-                "descriptions, durations, transitions, optional narration lines) "
-                "and a music/audio file. AI generates the visuals, applies your "
-                "transitions, and lays your music over the video.",
+        "name": "Director's Cut",
+        "info": "Your screenplay. Your soundtrack. We bring the visuals — provide "
+                "a screenplay text file (scene descriptions, durations, transitions, "
+                "optional narration lines) and a music/audio file; AI generates the "
+                "scenes, applies your transitions, and lays your music over the video.",
     },
 ]
+
+FORMATS = [
+    {
+        "key": "short",
+        "name": "Short (~60 seconds)",
+        "info": "Vertical 9:16 — YouTube Shorts, Reels, TikTok.",
+    },
+    {
+        "key": "long",
+        "name": "Long-form (up to 5 minutes)",
+        "info": "Landscape 16:9 — regular YouTube video with chapters and end credits.",
+    },
+]
+
+LONG_DIMENSIONS = (1920, 1080)   # long-form is landscape; shorts keep config's 9:16
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 
@@ -85,6 +99,57 @@ def _ask_yes_no(prompt: str) -> bool:
         if raw in ("n", "no"):
             return False
         print("  Please answer y or n.")
+
+
+def _ask_minutes(max_minutes: int) -> int:
+    """Ask tentative video length; returns seconds."""
+    while True:
+        raw = input(f"\nTentative video length in minutes [1-{max_minutes}]: ").strip()
+        try:
+            minutes = float(raw)
+        except ValueError:
+            print("  Please enter a number.")
+            continue
+        if 1 <= minutes <= max_minutes:
+            return int(minutes * 60)
+        print(f"  Please enter between 1 and {max_minutes} minutes.")
+
+
+def _ask_credits() -> list[dict]:
+    """Collect end-card credits as role/name pairs."""
+    print("\nEnd credits — add one entry per line (e.g. role 'Directed by', name 'A. Kumar').")
+    print("Press Enter on an empty role when you're done.")
+    credits: list[dict] = []
+    while True:
+        role = input(f"  Credit role #{len(credits) + 1} (empty to finish): ").strip()
+        if not role:
+            break
+        name = input(f"  Name for '{role}': ").strip()
+        if name:
+            credits.append({"role": role, "name": name})
+    if credits:
+        print(f"  {len(credits)} credit line(s) added.")
+    return credits
+
+
+def _confirm_summary(rows: list[tuple[str, str]]) -> bool:
+    print("\n" + "-" * 60)
+    print("REVIEW YOUR VIDEO")
+    for label, value in rows:
+        print(f"  {label:<14} {value}")
+    print("-" * 60)
+    return _ask_yes_no("Start generating?")
+
+
+def _ping_llm(cfg: dict, agent_name: str):
+    """Fail fast on bad credentials before the expensive pipeline starts."""
+    from providers.llm_factory import get_llm
+    try:
+        get_llm(cfg["agents"][agent_name]).invoke("Reply with the single word: ok")
+    except Exception as e:
+        print(f"\nError: LLM provider check failed — {e}")
+        print("Verify the API key in your .env file.")
+        sys.exit(1)
 
 
 # ── Setup ────────────────────────────────────────────────────────────────────
@@ -167,7 +232,36 @@ def run_movie_mode(cfg: dict):
                           "image_prompts", "metadata"])
 
     topic = _ask_text("What is your video about? (topic)")
+
+    fmt_idx = _choose(
+        "What are we making?",
+        [(f["name"], f["info"]) for f in FORMATS],
+    )
+    video_format = FORMATS[fmt_idx]["key"]
+
+    credits: list[dict] = []
+    if video_format == "long":
+        max_minutes = cfg.get("video", {}).get("max_long_minutes", 5)
+        target_duration = _ask_minutes(max_minutes)
+        credits = _ask_credits()
+        cfg["video"]["width"], cfg["video"]["height"] = LONG_DIMENSIONS
+    else:
+        target_duration = 60
+
     art_style = _choose_style(cfg, allow_auto=True)
+
+    if not _confirm_summary([
+        ("Mode:",     "AutoPilot"),
+        ("Topic:",    topic),
+        ("Format:",   f"{FORMATS[fmt_idx]['name']}  (~{target_duration // 60} min)"
+                      if video_format == "long" else FORMATS[fmt_idx]["name"]),
+        ("Style:",    art_style or "Auto (AI decides)"),
+        ("Credits:",  f"{len(credits)} line(s)" if credits else "none"),
+    ]):
+        print("Cancelled.")
+        return
+
+    _ping_llm(cfg, "research")
 
     from graph.pipeline import build_pipeline
     from main import print_results
@@ -176,6 +270,9 @@ def run_movie_mode(cfg: dict):
         "topic": topic,
         "cfg": cfg,
         "mode": "movie",
+        "video_format": video_format,
+        "target_duration_sec": target_duration,
+        "credits": credits,
         "art_style_override": art_style,
         "errors": [],
         "generated_images": [],
@@ -213,7 +310,35 @@ def run_director_mode(cfg: dict):
         "Speak the screenplay's narration lines over the music? "
         "(y = TTS voiceover + captions with music underneath, n = music only)"
     )
+
+    fmt_idx = _choose(
+        "Video orientation?",
+        [("Vertical 9:16", "Shorts, Reels, TikTok."),
+         ("Landscape 16:9", "Regular YouTube video.")],
+    )
+    video_format = "short" if fmt_idx == 0 else "long"
+    if video_format == "long":
+        cfg["video"]["width"], cfg["video"]["height"] = LONG_DIMENSIONS
+
+    credits: list[dict] = []
+    if _ask_yes_no("Add end credits? (rolled as a card after the last scene)"):
+        credits = _ask_credits()
+
     art_style = _choose_style(cfg, allow_auto=False)
+
+    if not _confirm_summary([
+        ("Mode:",       "Director's Cut"),
+        ("Screenplay:", str(screenplay_path)),
+        ("Music:",      str(music_path)),
+        ("Narration:",  "TTS over music" if narration else "music only"),
+        ("Format:",     "Vertical 9:16" if video_format == "short" else "Landscape 16:9"),
+        ("Style:",      art_style),
+        ("Credits:",    f"{len(credits)} line(s)" if credits else "none"),
+    ]):
+        print("Cancelled.")
+        return
+
+    _ping_llm(cfg, "screenplay_parser")
 
     from graph.director_pipeline import build_director_pipeline
 
@@ -221,6 +346,8 @@ def run_director_mode(cfg: dict):
         "topic": _slug(screenplay_path.stem),
         "cfg": cfg,
         "mode": "director",
+        "video_format": video_format,
+        "credits": credits,
         "art_style_override": art_style,
         "screenplay_text": screenplay_text,
         "music_path": str(music_path),
