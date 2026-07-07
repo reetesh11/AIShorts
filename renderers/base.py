@@ -21,6 +21,7 @@ class SceneSpec:
     audio_path: str | None = None       # per-scene voiceover (None = silent scene)
     word_timings: list[dict] = field(default_factory=list)  # [{word,start,end}] relative to scene start; empty = no captions
     motion: bool = True                 # Ken Burns zoom/drift (False = static, e.g. credits card)
+    roll: bool = False                  # scroll a taller-than-frame image bottom-to-top (rolling credits)
 
 
 @dataclass

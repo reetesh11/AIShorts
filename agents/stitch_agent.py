@@ -22,7 +22,7 @@ from renderers import RenderSpec, SceneSpec, get_renderer
 
 _MIN_SCENE_SECONDS = 1.5
 _DEFAULT_BG_MUSIC_VOLUME = 0.25
-_CREDITS_MAX_SECONDS = 8.0
+_CREDITS_MAX_SECONDS = 12.0
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+\.?\d*)")
 
@@ -44,10 +44,12 @@ def _credits_font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def _build_credits_card(credits: list[dict], width: int, height: int, out_path: Path) -> str:
-    """Render the end-credits card: role in small caps, name below, centred."""
-    img = Image.new("RGB", (width, height), (10, 10, 12))
-    draw = ImageDraw.Draw(img)
+def _build_credits_card(credits: list[dict], width: int, height: int, out_path: Path,
+                        roll: bool = False) -> str:
+    """Render end credits: role in small caps, name below, centred.
+    roll=True produces a tall canvas (blank screen above and below the text)
+    that the renderer scrolls bottom-to-top, movie style."""
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
     role_font = _credits_font(max(height // 40, 22))
     name_font = _credits_font(max(height // 26, 34))
 
@@ -57,14 +59,18 @@ def _build_credits_card(credits: list[dict], width: int, height: int, out_path: 
     for c in credits:
         role = c.get("role", "").upper()
         name = c.get("name", "")
-        rb = draw.textbbox((0, 0), role, font=role_font)
-        nb = draw.textbbox((0, 0), name, font=name_font)
+        rb = probe.textbbox((0, 0), role, font=role_font)
+        nb = probe.textbbox((0, 0), name, font=name_font)
         eh = (rb[3] - rb[1]) + int(height * 0.008) + (nb[3] - nb[1])
         entries.append((role, name, rb, nb, eh))
         total_h += eh + entry_gap
     total_h -= entry_gap if entries else 0
 
-    y = (height - total_h) // 2
+    canvas_h = (height + total_h + height) if roll else height
+    img = Image.new("RGB", (width, canvas_h), (10, 10, 12))
+    draw = ImageDraw.Draw(img)
+
+    y = height if roll else (height - total_h) // 2
     for role, name, rb, nb, eh in entries:
         draw.text(((width - (rb[2] - rb[0])) // 2, y), role,
                   font=role_font, fill=(160, 160, 165))
@@ -75,6 +81,20 @@ def _build_credits_card(credits: list[dict], width: int, height: int, out_path: 
 
     img.save(out_path)
     return str(out_path)
+
+
+def _ensure_wav(music_path: str, output_dir: Path) -> str:
+    """Transcode the music to PCM WAV before moviepy touches it — compressed
+    formats (notably HE-AAC .m4a) decode unreliably through moviepy's reader."""
+    if music_path.lower().endswith(".wav"):
+        return music_path
+    wav_path = output_dir / "music_src.wav"
+    ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+    subprocess.run(
+        [ffmpeg_bin, "-y", "-i", music_path, "-ac", "2", "-ar", "44100", str(wav_path)],
+        check=True, capture_output=True,
+    )
+    return str(wav_path)
 
 
 def _probe_duration(audio_path: str) -> float:
@@ -132,10 +152,12 @@ def stitch_node(state: ShortsState) -> dict:
     transition_map = {s["scene_id"]: s.get("transition_in", "dissolve") for s in scene_plans}
 
     credits = state.get("credits") or []
-    credits_duration = min(2.0 + 1.2 * len(credits), _CREDITS_MAX_SECONDS) if credits else 0.0
+    credits_duration = min(3.0 + 1.5 * len(credits), _CREDITS_MAX_SECONDS) if credits else 0.0
 
     try:
         print("  Stitching video...")
+        if music_path:
+            music_path = _ensure_wav(music_path, output_dir)
         scenes: list[SceneSpec] = []
 
         if scene_audios:
@@ -176,7 +198,7 @@ def stitch_node(state: ShortsState) -> dict:
         if credits:
             card_path = _build_credits_card(
                 credits, vid_cfg["width"], vid_cfg["height"],
-                output_dir / "credits.png",
+                output_dir / "credits.png", roll=True,
             )
             scenes.append(SceneSpec(
                 scene_id=(scenes[-1].scene_id + 1) if scenes else 1,
@@ -184,6 +206,7 @@ def stitch_node(state: ShortsState) -> dict:
                 duration=credits_duration,
                 transition_in="fade",
                 motion=False,
+                roll=True,
             ))
 
         # Auto-generated ambient bed (AutoPilot opt-in) — sized to the final cut

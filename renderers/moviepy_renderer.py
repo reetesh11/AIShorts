@@ -123,6 +123,21 @@ def _make_caption_processor(chunks: list[dict], font_size: int, w: int, h: int):
     return process
 
 
+def _make_roll_frame_fn(img_path: str, w: int, h: int, duration: float):
+    """Scroll a taller-than-frame image upward through the frame (rolling credits)."""
+    img = Image.open(img_path).convert("RGB")
+    if img.width != w:
+        img = img.resize((w, int(img.height * w / img.width)), Image.LANCZOS)
+    span = max(img.height - h, 0)
+
+    def make_frame(t):
+        p = min(max(t / duration, 0.0), 1.0) if duration > 0 else 0.0
+        y = int(span * p)
+        return np.array(img.crop((0, y, w, y + h)))
+
+    return make_frame
+
+
 _MOTION_MAX_ZOOM = 1.12   # head-room the source is upscaled by for zoom/pan
 _DRIFT_SPAN = (1.02, 1.09)
 
@@ -172,12 +187,18 @@ class MoviepyRenderer(VideoRenderer):
         output_dir = Path(spec.output_path).parent
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        resized = [_resize_to_portrait(s.image_path, spec.width, spec.height)
+        resized = [s.image_path if s.roll                      # rolling canvases keep their height
+                   else _resize_to_portrait(s.image_path, spec.width, spec.height)
                    for s in spec.scenes]
 
         clips = []
         for i, (scene, img_path) in enumerate(zip(spec.scenes, resized)):
-            if spec.motion and scene.motion:
+            if scene.roll:
+                clip = VideoClip(
+                    _make_roll_frame_fn(img_path, spec.width, spec.height, scene.duration),
+                    duration=scene.duration,
+                )
+            elif spec.motion and scene.motion:
                 clip = VideoClip(
                     _make_motion_frame_fn(img_path, spec.width, spec.height,
                                           scene.transition_in, i, scene.duration),
