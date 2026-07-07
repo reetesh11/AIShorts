@@ -29,38 +29,44 @@ def output_node(state: ShortsState) -> dict:
         "",
         "---",
         "",
-        "## Titles (pick one)",
-        "",
     ]
 
-    for i, t in enumerate(metadata.get("title_options", [metadata.get("title", topic)]), 1):
-        lines.append(f"{i}. **{t}**")
+    if metadata:
+        lines += ["## Titles (pick one)", ""]
+        for i, t in enumerate(metadata.get("title_options", [metadata.get("title", topic)]), 1):
+            lines.append(f"{i}. **{t}**")
+        lines += [
+            "",
+            "## YouTube Description",
+            "",
+            metadata.get("description", ""),
+            "",
+            "## Hashtags",
+            "",
+            " ".join(metadata.get("hashtags", [])),
+            "",
+            "---",
+            "",
+        ]
 
-    lines += [
-        "",
-        "## YouTube Description",
-        "",
-        metadata.get("description", ""),
-        "",
-        "## Hashtags",
-        "",
-        " ".join(metadata.get("hashtags", [])),
-        "",
-        "---",
-        "",
-        "## Script",
-        "",
-        f"**Hook:** {state.get('hook', '')}",
-        "",
-        "```",
-        state.get("full_script", ""),
-        "```",
-        "",
-        "---",
-        "",
-        "## Screenplay",
-        "",
-    ]
+    if state.get("full_script"):
+        lines += [
+            "## Script",
+            "",
+            f"**Hook:** {state.get('hook', '')}",
+            "",
+            "```",
+            state.get("full_script", ""),
+            "```",
+            "",
+            "---",
+            "",
+        ]
+
+    if state.get("music_path"):
+        lines += [f"**Music:** `{state['music_path']}`", ""]
+
+    lines += ["## Screenplay", ""]
 
     for scene in scene_plans:
         sid   = scene["scene_id"]
@@ -73,21 +79,19 @@ def output_node(state: ShortsState) -> dict:
             lines.append(f"- [{line.get('tone', 'neutral').upper()}] {line.get('text', '')}")
         lines.append("")
 
-    lines += [
-        "---",
-        "",
-        "## Research — Key Facts",
-        "",
-    ]
-    for fact in key_facts:
-        lines.append(f"- {fact}")
+    if key_facts or state.get("research_summary"):
+        lines += ["---", "", "## Research — Key Facts", ""]
+        for fact in key_facts:
+            lines.append(f"- {fact}")
+        lines += [
+            "",
+            "## Research Summary",
+            "",
+            state.get("research_summary", ""),
+            "",
+        ]
 
     lines += [
-        "",
-        "## Research Summary",
-        "",
-        state.get("research_summary", ""),
-        "",
         "---",
         "",
         "## Image Prompts Used",

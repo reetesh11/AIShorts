@@ -44,8 +44,15 @@ class MetadataOutput(TypedDict):
 
 class ShortsState(TypedDict):
     # ── Input
-    topic: str
+    topic: str                      # topic (movie mode) or project name (director mode)
     cfg: dict
+    mode: str                       # movie | director
+    art_style_override: str         # user-selected image style phrase ("" = let AI choose)
+
+    # ── Director mode input
+    screenplay_text: str            # raw free-form screenplay
+    music_path: str                 # background music track ("" = none)
+    narration_enabled: bool         # speak screenplay narration lines via TTS
 
     # ── Research agent
     research_summary: str

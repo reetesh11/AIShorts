@@ -4,7 +4,16 @@
 
 The system is a **sequential multi-agent pipeline** built on LangGraph. Each agent is a pure function that reads from a shared state dict and returns a partial update. No agent modifies state directly — updates are merged by the graph runtime after each node completes.
 
-A single topic string enters the pipeline. A production-ready `.mp4` exits.
+There are two entry pipelines, selected interactively by `studio.py` (or movie mode via `main.py`):
+
+- **Movie mode** (`graph/pipeline.py`) — a topic string enters; AI researches, scripts, and storyboards everything.
+- **Director mode** (`graph/director_pipeline.py`) — the user supplies a free-form screenplay text file and a music track; a parser agent replaces the research/script/screenplay agents, and the user's music becomes the soundtrack:
+
+```
+parse_screenplay → image_prompt → image_gen [→ voiceover] → stitch → output
+```
+
+In both modes the user can pick the image style up front (`image_styles` presets in config); the choice is carried as `art_style_override` and enforced across all image prompts. Video assembly is delegated to a pluggable renderer layer (`renderers/`).
 
 ---
 
@@ -188,19 +197,26 @@ Word timings are derived from `SentenceBoundary` events (Azure Neural voices do 
 ---
 
 ### 9. `stitch_agent`
-**Role:** Assembles the final MP4 from images, audio, and word timings.
+**Role:** Translates pipeline state into a `RenderSpec` and delegates assembly to the configured renderer.
 
 | | |
 |---|---|
-| **Library** | moviepy 1.x + Pillow + NumPy |
-| **Inputs** | `generated_images[]`, `scene_audios[]`, `scene_plans[]` |
+| **Inputs** | `generated_images[]`, `scene_audios[]`, `scene_plans[]`, `music_path` |
 | **Outputs** | `video_path` |
 
-Key behaviours:
-- Images are resized/cropped to exact portrait dimensions (1080×1920 default) preserving aspect ratio with a centre crop
-- Per-scene transitions applied: `dissolve`/`fade` use `crossfadein(0.4s)`; `cut` is an instant splice
+Scene timing rules:
+- **Voiceover present** (movie mode, or director mode with narration): each scene lasts as long as its audio; scenes without narration lines fall back to their screenplay `duration_hint`. Background music, if any, is mixed underneath at `music.bg_volume`.
+- **Music only** (director mode): screenplay `duration_hint`s are treated as weights and scaled so the video exactly fits the music track's length (probed via ffmpeg), with a minimum scene duration floor.
+
+### Renderer layer (`renderers/`)
+
+Video assembly is behind a `VideoRenderer` interface. A renderer receives a fully-resolved `RenderSpec` — scenes (image, duration, transition, optional voiceover + scene-local word timings) plus optional background music — and produces the MP4. Backends register with `@register_renderer("name")` and are selected via `video.renderer` in config.
+
+`MoviepyRenderer` (default, moviepy 1.x + Pillow + NumPy):
+- Images resized/cropped to exact portrait dimensions preserving aspect ratio with a centre crop
+- Per-scene transitions: `dissolve`/`fade` use `crossfadein(0.4s)`; `cut` is an instant splice
 - **Karaoke captions**: 4-word chunks rendered with Pillow at 76% height; the currently-spoken word is highlighted yellow, others white, all with black stroke for legibility
-- Audio per scene is synced via `AudioFileClip` set on the matching `ImageClip`
+- Background music is looped or trimmed to the video length with a fade-out, and composited with per-scene voiceover when both exist
 
 ---
 
@@ -212,7 +228,21 @@ Key behaviours:
 | **Inputs** | Full pipeline state |
 | **Outputs** | `output_dir`, writes `description.md` and `meta.json` to disk |
 
-`description.md` includes the full script, screenplay breakdown, image prompts used, research summary, and YouTube copy — everything needed to post the video without re-running the pipeline.
+`description.md` includes the full script, screenplay breakdown, image prompts used, research summary, and YouTube copy — everything needed to post the video without re-running the pipeline. Sections whose upstream agents didn't run (e.g. metadata and research in director mode) are omitted.
+
+---
+
+### 11. `screenplay_parser_agent` (director mode)
+**Role:** Faithfully parses the user's free-form screenplay into structured scene plans — a translator, not a writer.
+
+| | |
+|---|---|
+| **Model** | `llama-3.3-70b-versatile` (Groq), temp 0.3 |
+| **Inputs** | `screenplay_text`, `narration_enabled`, `art_style_override` |
+| **Outputs** | `scene_plans[]`, `art_style` (from the user's style choice) |
+| **Technique** | Structured output (`ScreenplayParseResponse`) |
+
+Stated durations ("SCENE 2 (8s)") and transitions ("hard cut") are preserved exactly; narration lines are extracted only if the author wrote spoken lines, and dropped when the user opted for music-only.
 
 ---
 

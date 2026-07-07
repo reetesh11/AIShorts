@@ -1,8 +1,35 @@
 # AI Shorts Agent
 
-Generate complete 60-second YouTube Shorts from a single topic string using a 10-agent LangGraph pipeline.
+Generate complete 60-second YouTube Shorts with a multi-agent LangGraph pipeline — two modes:
+
+- **Movie mode** — give a topic; AI researches, scripts, storyboards, and produces the video.
+- **Director mode** — you provide a free-form screenplay text file and a music/audio file; AI generates the visuals, applies your transitions, and lays your music over the video (optionally speaking your narration lines on top).
 
 **Free by default** — Groq LLMs (free tier) + Pollinations.ai images (no key needed) + edge-tts.
+
+## Quick start (interactive)
+
+```bash
+python studio.py
+```
+
+The studio walks you through everything: pick a mode, provide the topic (movie) or screenplay + music files (director), then choose an image style (modern, caricature, 3D cartoon, anime, photorealistic, cinematic, watercolor, cyberpunk — or auto in movie mode). It ends with the final `.mp4` path.
+
+### Director mode screenplay format
+
+Free-form text — an LLM parses it. Scene durations and transitions are honored when stated:
+
+```
+THE LONE ASTRONAUT
+
+SCENE 1 (5s) - A lone astronaut drifts silently above Earth,
+golden sunrise light on the visor. Slow fade in from black.
+
+SCENE 2 (6s) - Hard cut to a close-up of the helmet visor
+reflecting thousands of stars.
+```
+
+Timing: with music only, scene durations are treated as weights and scaled so the video exactly fits your music track (looped or trimmed with a fade-out as needed). With narration enabled, the spoken lines drive each scene's length and the music sits underneath at `music.bg_volume`.
 
 ## What it produces
 
@@ -12,11 +39,13 @@ Generate complete 60-second YouTube Shorts from a single topic string using a 10
 - Final MP4 with karaoke-style captions (active-word highlighted yellow)
 - YouTube metadata: 3 title options, full description, hashtags, thumbnail prompt
 
-## Pipeline
+## Pipelines
 
 ```
-research → script → quality_gate → screenplay → image_prompt
-         → image_gen → voiceover → metadata → stitch → output
+Movie:    research → script → quality_gate → screenplay → image_prompt
+                   → image_gen → voiceover → metadata → stitch → output
+
+Director: parse_screenplay → image_prompt → image_gen [→ voiceover] → stitch → output
 ```
 
 | Agent | Role | Default model |
@@ -29,8 +58,11 @@ research → script → quality_gate → screenplay → image_prompt
 | `image_gen` | AI image generation (parallel, 3 concurrent) | FLUX / Imagen 3 |
 | `voiceover` | Edge TTS with tone-modulated prosody | edge-tts Aria Neural |
 | `metadata` | Titles, description, hashtags, thumbnail | Groq llama-3.1-8b-instant |
-| `stitch` | Assembles MP4 with captions and transitions | moviepy |
+| `screenplay_parser` | (director) Parses your screenplay into scene plans | Groq llama-3.3-70b |
+| `stitch` | Builds a RenderSpec, delegates to the configured renderer | — |
 | `output` | Saves `description.md` + `meta.json` | — |
+
+Video assembly is pluggable: renderers live in `renderers/` behind a `VideoRenderer` interface (`config: video.renderer`, default `moviepy`). Adding a backend = one subclass + `@register_renderer("name")`.
 
 ## Setup
 
@@ -58,7 +90,10 @@ cp .env.example .env
 ## Usage
 
 ```bash
-# Full video generation
+# Interactive studio — mode → inputs → image style → video
+python studio.py
+
+# Non-interactive movie mode (original CLI)
 python main.py "The speed of light explained simply"
 
 # Dry run — text agents only (no images, no video)
@@ -88,10 +123,18 @@ agents:
 image_generation:
   provider: pollinations   # Free, no key — or switch to "google" for Imagen 3
 
+image_styles:              # menu shown in studio.py — add a line to add a style
+  modern: "sleek modern digital art style, ..."
+  caricature: "exaggerated caricature cartoon style, ..."
+
+music:
+  bg_volume: 0.25          # music level under narration (director mode)
+
 tts:
   voice: "en-US-AriaNeural"
 
 video:
+  renderer: moviepy        # pluggable — see renderers/
   width: 1080
   height: 1920
   fps: 30

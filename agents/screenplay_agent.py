@@ -59,7 +59,7 @@ Scene planning rules:
 
 Full script to adapt into scenes:
 {full_script}
-
+{style_instruction}
 Create the scene-by-scene screenplay plan."""),
 ])
 
@@ -69,14 +69,23 @@ def screenplay_node(state: ShortsState) -> dict:
     llm = get_llm(cfg["agents"]["screenplay"])
     chain = SCREENPLAY_PROMPT | llm.with_structured_output(ScreenplayResponse)
 
+    # User-selected style wins over the model's own choice
+    style_override = state.get("art_style_override", "")
+    style_instruction = (
+        f"\nThe user has chosen the art style. Use EXACTLY this style for all "
+        f"scenes: {style_override}\n"
+        if style_override else ""
+    )
+
     try:
         print("  Planning screenplay...")
         result: ScreenplayResponse = chain.invoke({
             "research_summary": state.get("research_summary", ""),
             "full_script": state.get("full_script", ""),
+            "style_instruction": style_instruction,
         })
         return {
-            "art_style": result.art_style,
+            "art_style": style_override or result.art_style,
             "scene_plans": [s.model_dump() for s in result.scene_plans],
         }
     except Exception as e:
