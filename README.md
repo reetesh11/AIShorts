@@ -1,4 +1,4 @@
-# AI Shorts Agent
+# AI Shorts Studio
 
 Generate complete YouTube videos with a multi-agent LangGraph pipeline — two modes:
 
@@ -35,11 +35,11 @@ Timing: with music only, scene durations are treated as weights and scaled so th
 
 ## What it produces
 
-- AI-researched, SEO-optimised script with viral hook
-- 5–6 AI-generated 9:16 portrait images (FLUX via Pollinations, or Imagen 3)
-- Voiceover with per-line tone prosody (excited, dramatic, calm, etc.)
-- Final MP4 with karaoke-style captions (active-word highlighted yellow)
-- YouTube metadata: 3 title options, full description, hashtags, thumbnail prompt
+- AI-researched, SEO-optimised script with viral hook (AutoPilot) — or your screenplay, parsed faithfully (Director's Cut)
+- One AI-generated image per scene (FLUX via Pollinations, or Imagen 3) — portrait 9:16 for Shorts, landscape 16:9 for long-form; ~1 scene per 12 seconds of video
+- Voiceover with per-line tone prosody (excited, dramatic, calm, etc.), and/or your own music track
+- Final MP4 with per-scene transitions, karaoke-style captions (active-word highlighted yellow), and an end-credits card for long-form videos
+- YouTube metadata (AutoPilot): 3 title options, full description, hashtags, thumbnail prompt
 
 ## Pipelines
 
@@ -54,10 +54,10 @@ Script length, scene count, research depth, and image orientation all scale with
 
 | Agent | Role | Default model |
 |---|---|---|
-| `research` | Topic facts, viral angle, audience | Groq llama-3.3-70b |
-| `script` | 120–150 word script with hook + CTA | Groq llama-3.3-70b |
-| `quality_gate` | Scores hook/pacing/CTA, improves weak hooks | Groq llama-3.1-8b-instant |
-| `screenplay` | 5–6 scene plans with transitions and timing | Groq llama-3.3-70b |
+| `research` | Topic facts, viral angle, audience (depth scales with length) | Groq llama-3.3-70b |
+| `script` | Length-targeted script with hook + CTA (~150 words/min) | Groq llama-3.3-70b |
+| `quality_gate` | Scores hook/pacing/CTA against the length target, improves weak hooks | Groq llama-3.1-8b-instant |
+| `screenplay` | Scene plans with transitions and timing (~1 scene per 12s) | Groq llama-3.3-70b |
 | `image_prompt` | Detailed FLUX/Imagen prompts per scene | Groq llama-3.3-70b |
 | `image_gen` | AI image generation (parallel, 3 concurrent) | FLUX / Imagen 3 |
 | `voiceover` | Edge TTS with tone-modulated prosody | edge-tts Aria Neural |
@@ -97,7 +97,7 @@ cp .env.example .env
 # Interactive studio — mode → inputs → image style → video
 python studio.py
 
-# Non-interactive movie mode (original CLI)
+# Non-interactive AutoPilot short (original CLI)
 python main.py "The speed of light explained simply"
 
 # Dry run — text agents only (no images, no video)
@@ -139,7 +139,8 @@ tts:
 
 video:
   renderer: moviepy        # pluggable — see renderers/
-  width: 1080
+  max_long_minutes: 5      # cap for long-form videos
+  width: 1080              # shorts 9:16; studio switches to 1920x1080 for long-form
   height: 1920
   fps: 30
   caption_font_size: 58
@@ -159,12 +160,13 @@ Requires `GOOGLE_API_KEY` with billing enabled.
 ## Output structure
 
 ```
-outputs/{topic_slug}/
-├── short.mp4            # Final 9:16 YouTube Short
-├── description.md       # Script, screenplay, metadata — ready to copy-paste
+outputs/{project_slug}/
+├── short.mp4            # Final video (9:16 Short or 16:9 long-form)
+├── description.md       # Script, screenplay, credits, metadata — ready to copy-paste
 ├── meta.json            # Title, hashtags, thumbnail prompt (compact JSON)
+├── credits.png          # End-credits card (only when credits were added)
 ├── audio/
-│   └── scene_01.mp3     # Per-scene TTS audio
+│   └── scene_01.mp3     # Per-scene TTS audio (when narration is used)
 └── images/
     └── scene_01.png     # AI-generated scene image
 ```

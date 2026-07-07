@@ -72,6 +72,24 @@ def _generate_imagen(prompt: str, img_path: Path, model: str, aspect_ratio: str)
         raise RuntimeError("Imagen returned no images")
 
 
+def _fill_missing(results: list, errors: list[str]) -> list[str]:
+    """Keep the images list aligned with scene order: a failed scene reuses the
+    nearest successful image rather than shifting every later scene's pairing
+    with its audio."""
+    if all(r is None for r in results):
+        return []
+    filled: list[str] = []
+    for i, r in enumerate(results):
+        if r is None:
+            neighbors = [j for j, x in enumerate(results) if x is not None]
+            nearest = min(neighbors, key=lambda j: (abs(j - i), j > i))
+            errors.append(f"image_gen_agent: scene {i + 1} image failed — reusing scene {nearest + 1}'s image")
+            filled.append(results[nearest])
+        else:
+            filled.append(r)
+    return filled
+
+
 def image_gen_node(state: ShortsState) -> dict:
     cfg      = state["cfg"]
     img_cfg  = cfg["image_generation"]
@@ -114,11 +132,11 @@ def image_gen_node(state: ShortsState) -> dict:
                 except Exception as e:
                     errors.append(f"image_gen_agent [image {i + 1}]: {e}")
 
-        generated_paths = [p for p in results if p is not None]
+        generated_paths = _fill_missing(results, errors)
 
     else:
         # Google Imagen: sequential (quota-conscious)
-        generated_paths = []
+        results = [None] * len(prompts)
         for i, ip in enumerate(prompts):
             prompt_text = ip["prompt"] if isinstance(ip, dict) else ip
             scene_id    = ip.get("scene_id", i + 1) if isinstance(ip, dict) else i + 1
@@ -131,12 +149,14 @@ def image_gen_node(state: ShortsState) -> dict:
                     model=img_cfg.get("model", "imagen-3.0-generate-002"),
                     aspect_ratio=img_cfg.get("aspect_ratio", "9:16"),
                 )
-                generated_paths.append(str(img_path))
+                results[i] = str(img_path)
             except Exception as e:
                 errors.append(f"image_gen_agent [image {i + 1}]: {e}")
 
             if i < len(prompts) - 1:
                 time.sleep(1)
+
+        generated_paths = _fill_missing(results, errors)
 
     result: dict = {"generated_images": generated_paths}
     if errors:

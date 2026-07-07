@@ -195,7 +195,8 @@ def _slug(name: str) -> str:
     return name[:30].lower().replace(" ", "_").replace("/", "_")
 
 
-def _run_pipeline(pipeline, initial: dict, step_labels: dict[str, str]) -> dict:
+def _run_pipeline(pipeline, initial: dict, step_labels: dict[str, str],
+                  llm_call_labels: list[str] | None = None) -> dict:
     from main import _merge, print_token_summary
 
     state = dict(initial)
@@ -205,7 +206,7 @@ def _run_pipeline(pipeline, initial: dict, step_labels: dict[str, str]) -> dict:
             if isinstance(node_output, dict):
                 _merge(state, node_output)
 
-    print_token_summary()
+    print_token_summary(llm_call_labels)
     return state
 
 
@@ -295,7 +296,11 @@ def run_movie_mode(cfg: dict):
         "stitch":       "Stitching video...",
         "output":       "Saving outputs...",
     }
-    state = _run_pipeline(build_pipeline(), initial, labels)
+    state = _run_pipeline(
+        build_pipeline(), initial, labels,
+        llm_call_labels=["credential_ping", "research", "script", "quality_gate",
+                         "screenplay", "image_prompt", "metadata"],
+    )
     print_results(state)
     _print_outcome(state)
 
@@ -369,7 +374,11 @@ def run_director_mode(cfg: dict):
         "stitch":           "Stitching video with your music...",
         "output":           "Saving outputs...",
     }
-    state = _run_pipeline(build_director_pipeline(narration=narration), initial, labels)
+    state = _run_pipeline(
+        build_director_pipeline(narration=narration), initial, labels,
+        # ping + director-pipeline LLM call order (for the token summary)
+        llm_call_labels=["credential_ping", "screenplay_parser", "image_prompt"],
+    )
     _print_outcome(state)
 
 
