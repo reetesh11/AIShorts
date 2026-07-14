@@ -32,6 +32,23 @@ agents:
     model: llama-3.1-8b-instant   # title/hashtag generation — 8B is fast and sufficient
     temperature: 0.9
 
+  screenplay_parser:              # director mode — faithful parsing, low temp
+    provider: groq
+    model: llama-3.3-70b-versatile
+    temperature: 0.3
+
+# User-selectable image styles (studio.py lists these — add a line to add a style).
+# The value is the art-style phrase prepended to every image prompt.
+image_styles:
+  modern: "sleek modern digital art style, clean gradients, bold minimalist composition, contemporary color palette"
+  caricature: "exaggerated caricature cartoon style, bold outlines, humorous proportions, expressive faces"
+  3d_cartoon: "vibrant 3D cartoon style, Pixar-like rendering, soft lighting, rich saturated colors"
+  anime: "detailed anime illustration style, dynamic composition, cel shading, vivid colors"
+  photorealistic: "photorealistic style, natural lighting, shallow depth of field, high detail"
+  cinematic: "cinematic film still style, dramatic lighting, anamorphic framing, moody color grading"
+  watercolor: "delicate watercolor painting style, soft washes, textured paper, gentle color bleeds"
+  cyberpunk: "cyberpunk digital art style, neon glow, rain-slicked streets, high contrast night palette"
+
 # Free image generation — no API key required
 # Switch provider to "google" for Imagen 3 (requires billing)
 image_generation:
@@ -45,8 +62,15 @@ tts:
   voice: "en-US-AriaNeural"
   volume: "+0%"
 
+# Background music mixing (user file or auto-generated ambient bed)
+music:
+  bg_volume: 0.25              # music level under TTS narration (1.0 when music-only)
+
 video:
-  width: 1080
+  renderer: moviepy            # video assembly backend (see renderers/)
+  motion: true                 # Ken Burns zoom/drift on scene images
+  max_long_minutes: 5          # cap for long-form videos (scene count, rate limits)
+  width: 1080                  # shorts default 9:16; studio switches to 1920x1080 for long-form
   height: 1920
   fps: 30
   output_dir: "outputs"

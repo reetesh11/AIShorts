@@ -24,16 +24,17 @@ def load_config(config_path: str) -> dict:
         return yaml.safe_load(f)
 
 
-def print_token_summary():
+def print_token_summary(per_call_labels: list[str] | None = None):
     from providers.llm_factory import get_token_usage
     usage = get_token_usage()
     if not usage["calls"]:
         return
     print("\n── Token Usage ──────────────────────────────────────")
-    per_call_labels = [
-        "research", "script", "quality_gate", "screenplay",
-        "image_prompt", "metadata",
-    ]
+    if per_call_labels is None:
+        per_call_labels = [
+            "research", "script", "quality_gate", "screenplay",
+            "image_prompt", "metadata",
+        ]
     for i, rec in enumerate(usage["per_call"]):
         label = per_call_labels[i] if i < len(per_call_labels) else f"call_{i+1}"
         print(f"  {label:<14} in:{rec['input']:>5}  out:{rec['output']:>4}  total:{rec['total']:>5}")
@@ -180,9 +181,8 @@ def _run_full(topic: str, cfg: dict, output_json: str | None):
     initial = _initial_state(topic, cfg)
 
     print(f'\nGenerating Short for: "{topic}"')
-    print("Pipeline: research → script → quality_gate → screenplay")
-    print("          → [image_prompt → image_gen] ∥ voiceover ∥ metadata")
-    print("          → stitch → output\n")
+    print("Pipeline: research → script → quality_gate → screenplay → image_prompt")
+    print("          → image_gen → voiceover → metadata → stitch → output\n")
 
     step_labels = {
         "research":     "Researching topic...",

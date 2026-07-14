@@ -1,14 +1,27 @@
-# Agentic Architecture — AI Shorts Agent
+# Agentic Architecture — AI Shorts Studio
 
 ## Overview
 
 The system is a **sequential multi-agent pipeline** built on LangGraph. Each agent is a pure function that reads from a shared state dict and returns a partial update. No agent modifies state directly — updates are merged by the graph runtime after each node completes.
 
-A single topic string enters the pipeline. A production-ready `.mp4` exits.
+There are two entry pipelines, selected interactively by `studio.py` (or AutoPilot via `main.py`):
+
+- **AutoPilot** (`graph/pipeline.py`) — a topic string enters; AI researches, scripts, and storyboards everything.
+- **Director's Cut** (`graph/director_pipeline.py`) — the user supplies a free-form screenplay text file and a music track; a parser agent replaces the research/script/screenplay agents, and the user's music becomes the soundtrack:
+
+```
+parse_screenplay → image_prompt → image_gen [→ voiceover] → stitch → output
+```
+
+In both modes the user picks the image style up front (`image_styles` presets in config); the choice is carried as `art_style_override` and enforced across all image prompts. Video assembly is delegated to a pluggable renderer layer (`renderers/`).
+
+### Video formats
+
+The studio asks whether the video is a **Short** (~60s, vertical 9:16) or **long-form** (tentative minutes, capped at `video.max_long_minutes`, landscape 1920×1080). `agents/format_spec.py` converts the choice into shared targets consumed by the text agents — script word range (~150 words/min), quality-gate approval range, scene count (~1 scene per 12s), research depth, and the image-prompt orientation rule. Long-form videos can carry **end credits**: role/name pairs collected in the studio, rendered by `stitch_agent` as a fade-in card appended after the last scene (in music-only Director's Cut runs the scene fitting reserves time so the credits play over the music).
 
 ---
 
-## Pipeline
+## Pipeline (AutoPilot)
 
 ```mermaid
 flowchart TD
@@ -33,7 +46,7 @@ flowchart TD
 
     subgraph ASSEMBLE ["Assembly & Output"]
         direction TB
-        I["🎞️ stitch_agent\nmoviepy · Pillow · karaoke captions"]
+        I["🎞️ stitch_agent\nRenderSpec → renderer (moviepy default)"]
         J["💾 output_agent\ndescription.md · meta.json"]
     end
 
@@ -59,7 +72,7 @@ flowchart TD
 | | |
 |---|---|
 | **Model** | `llama-3.3-70b-versatile` (Groq) |
-| **Inputs** | `topic`, `max_words` (from config) |
+| **Inputs** | `topic`, `max_words` (config base, scaled up with video length, capped at 400) |
 | **Outputs** | `research_summary`, `key_facts[]`, `target_audience`, `unique_angle` |
 | **Technique** | Structured output via Pydantic (`ResearchResponse`) |
 
@@ -77,7 +90,7 @@ The agent is explicitly prompted to surface *surprising* facts and flag common m
 | **Outputs** | `hook`, `full_script`, `cta` |
 | **Technique** | Structured output (`ScriptResponse`) |
 
-Target is 120–150 words (45–60 seconds spoken). The hook, body, and CTA are returned as separate fields so downstream agents can reference them independently.
+The word target comes from `format_spec` (~150 words per minute of video — 120–165 for a Short, ~600–825 for a 5-minute long-form). Longer scripts are structured as chapters with a re-hook every 30–45 seconds. The hook, body, and CTA are returned as separate fields so downstream agents can reference them independently.
 
 ---
 
@@ -91,7 +104,7 @@ Target is 120–150 words (45–60 seconds spoken). The hook, body, and CTA are 
 | **Outputs** | `quality_approved`, `quality_notes`, (optionally) patched `hook` + `full_script` |
 | **Technique** | Structured output with numeric scores (hook/pacing/CTA each 1–10) |
 
-Approves if all scores ≥ 6 and word count is 100–160. If `hook_score < 7`, the agent rewrites the hook and patches the first sentence of `full_script` automatically — no retry loop needed.
+Approves if all scores ≥ 6 and the word count falls within the length-scaled window (±~15–35% around the `format_spec` word target). If `hook_score < 7`, the agent rewrites the hook and patches the first sentence of `full_script` automatically — no retry loop needed.
 
 This is the only agent that **mutates** upstream state (`hook`, `full_script`).
 
@@ -107,13 +120,15 @@ This is the only agent that **mutates** upstream state (`hook`, `full_script`).
 | **Outputs** | `art_style`, `scene_plans[]` |
 | **Technique** | Structured output with nested Pydantic models (`ScreenplayResponse → ScenePlanModel → VoiceoverLineModel`) |
 
-Produces 5–6 scenes. Each scene has:
+Produces the scene count requested by `format_spec` (~1 scene per 12s: 5–6 for a Short, ~25 for a 5-minute video). Each scene has:
 - `image_description` — visual brief for the image generator
 - `voiceover_lines[]` — text + emotional tone per line
 - `transition_in` — dissolve / cut / fade / zoom_in / zoom_out
 - `duration_hint` — target seconds
 
-The `art_style` field (e.g. *"vibrant 3D cartoon"*) is locked here and enforced across all subsequent image prompts for visual consistency.
+The `art_style` field (e.g. *"vibrant 3D cartoon"*) is locked here and enforced across all subsequent image prompts for visual consistency. When the user picked a style in the studio, `art_style_override` wins and the model is instructed to plan scenes in that exact style.
+
+The agent also emits a **`recurring_character` sheet** — one precise visual description of the protagonist (colors, features) — which `image_prompt_agent` repeats verbatim in every prompt and `image_gen_agent` pairs with a run-constant seed, so the character looks the same in every scene.
 
 ---
 
@@ -127,12 +142,12 @@ The `art_style` field (e.g. *"vibrant 3D cartoon"*) is locked here and enforced 
 | **Outputs** | `image_prompts[]` — each with `scene_id`, `prompt`, `style_type`, `width`, `height` |
 | **Technique** | Structured output (`ImagePromptsResponse`) |
 
-Exists as a separate agent from `screenplay_agent` intentionally: crafting FLUX/Imagen prompts is a different cognitive task from scene planning. The model is instructed to start every prompt with the exact `art_style` string to enforce visual consistency.
+Exists as a separate agent from `screenplay_agent` intentionally: crafting FLUX/Imagen prompts is a different cognitive task from scene planning. The model is instructed to start every prompt with the exact `art_style` string to enforce visual consistency, and to compose for the format's orientation (portrait 9:16 for Shorts, landscape 16:9 for long-form) via `format_spec`.
 
 ---
 
 ### 6. `image_gen_agent`
-**Role:** Generates one portrait image per scene.
+**Role:** Generates one image per scene at the video's dimensions.
 
 | | |
 |---|---|
@@ -188,19 +203,28 @@ Word timings are derived from `SentenceBoundary` events (Azure Neural voices do 
 ---
 
 ### 9. `stitch_agent`
-**Role:** Assembles the final MP4 from images, audio, and word timings.
+**Role:** Translates pipeline state into a `RenderSpec` and delegates assembly to the configured renderer.
 
 | | |
 |---|---|
-| **Library** | moviepy 1.x + Pillow + NumPy |
-| **Inputs** | `generated_images[]`, `scene_audios[]`, `scene_plans[]` |
+| **Inputs** | `generated_images[]`, `scene_audios[]`, `scene_plans[]`, `music_path` |
 | **Outputs** | `video_path` |
 
-Key behaviours:
-- Images are resized/cropped to exact portrait dimensions (1080×1920 default) preserving aspect ratio with a centre crop
-- Per-scene transitions applied: `dissolve`/`fade` use `crossfadein(0.4s)`; `cut` is an instant splice
+Scene timing rules:
+- **Voiceover present** (AutoPilot, or Director's Cut with narration): each scene lasts as long as its audio; scenes without narration lines fall back to their screenplay `duration_hint`. Background music, if any, is mixed underneath at `music.bg_volume`.
+- **Music only** (Director's Cut): screenplay `duration_hint`s are treated as weights and scaled so the video exactly fits the music track's length (probed via ffmpeg), with a minimum scene duration floor.
+- **End credits**: when `credits[]` is present, a Pillow-rendered card (role in small caps, name below, centred) is appended as a final silent scene with a fade-in (2–8s depending on line count). In music-only runs the scene fitting reserves this time so the credits play over the music.
+
+### Renderer layer (`renderers/`)
+
+Video assembly is behind a `VideoRenderer` interface. A renderer receives a fully-resolved `RenderSpec` — scenes (image, duration, transition, optional voiceover + scene-local word timings) plus optional background music — and produces the MP4. Backends register with `@register_renderer("name")` and are selected via `video.renderer` in config.
+
+`MoviepyRenderer` (default, moviepy 1.x + Pillow + NumPy):
+- Images resized/cropped to the exact video dimensions preserving aspect ratio with a centre crop
+- **Ken Burns motion** (`video.motion`): each scene animates a crop window over a 12%-upscaled still with smoothstep easing — `zoom_in`/`zoom_out` honour the screenplay, other scenes alternate a gentle drift; the credits card stays static
+- Per-scene transitions: `dissolve`/`fade` use `crossfadein(0.4s)`; `cut` is an instant splice
 - **Karaoke captions**: 4-word chunks rendered with Pillow at 76% height; the currently-spoken word is highlighted yellow, others white, all with black stroke for legibility
-- Audio per scene is synced via `AudioFileClip` set on the matching `ImageClip`
+- Background music is looped or trimmed to the video length with a fade-out, and composited with per-scene voiceover when both exist
 
 ---
 
@@ -212,7 +236,21 @@ Key behaviours:
 | **Inputs** | Full pipeline state |
 | **Outputs** | `output_dir`, writes `description.md` and `meta.json` to disk |
 
-`description.md` includes the full script, screenplay breakdown, image prompts used, research summary, and YouTube copy — everything needed to post the video without re-running the pipeline.
+`description.md` includes the full script, screenplay breakdown, image prompts used, research summary, and YouTube copy — everything needed to post the video without re-running the pipeline. Sections whose upstream agents didn't run (e.g. metadata and research in director mode) are omitted.
+
+---
+
+### 11. `screenplay_parser_agent` (Director's Cut)
+**Role:** Faithfully parses the user's free-form screenplay into structured scene plans — a translator, not a writer.
+
+| | |
+|---|---|
+| **Model** | `llama-3.3-70b-versatile` (Groq), temp 0.3 |
+| **Inputs** | `screenplay_text`, `narration_enabled`, `art_style_override` |
+| **Outputs** | `scene_plans[]`, `art_style` (from the user's style choice) |
+| **Technique** | Structured output (`ScreenplayParseResponse`) |
+
+Stated durations ("SCENE 2 (8s)") and transitions ("hard cut") are preserved exactly; narration lines are extracted only if the author wrote spoken lines, and dropped when the user opted for music-only.
 
 ---
 
@@ -222,12 +260,16 @@ All agents communicate through a single `ShortsState` TypedDict (defined in `gra
 
 ```
 ShortsState
-├── topic, cfg                          ← immutable input
+├── topic, cfg, mode                    ← immutable input (topic = project name in Director's Cut)
+├── video_format, target_duration_sec   ← studio format choice (short | long)
+├── art_style_override, credits[]       ← studio style + end-credit choices
+├── screenplay_text, music_path,        ← Director's Cut inputs
+│   narration_enabled
 ├── research_summary, key_facts,        ← research_agent
 │   target_audience, unique_angle
 ├── hook, full_script, cta              ← script_agent (may be patched by quality_gate)
 ├── quality_approved, quality_notes     ← quality_gate_agent
-├── art_style, scene_plans[]            ← screenplay_agent
+├── art_style, scene_plans[]            ← screenplay_agent | screenplay_parser_agent
 ├── image_prompts[]                     ← image_prompt_agent
 ├── generated_images[]                  ← image_gen_agent
 ├── scene_audios[]                      ← voiceover_agent
@@ -295,6 +337,8 @@ Token usage is printed at the end of every run:
 ---
 
 ## Performance Profile
+
+Numbers below are for a ~60s Short (5–6 scenes). Long-form videos scale roughly linearly with scene count — image generation dominates, and Pollinations rate-limiting (HTTP 429 backoff) adds variance as concurrency rises.
 
 | Stage | Time (before) | Time (after optimisation) | Notes |
 |---|---|---|---|

@@ -39,8 +39,8 @@ CTA (1-10):
   4-6 = Too generic or missing
   1-3 = No CTA or multiple competing asks
 
-Approve if all scores >= 6 AND word count is 100-160."""),
-    ("human", """Evaluate this YouTube Shorts script:
+Approve if all scores >= 6 AND word count is {word_floor}-{word_ceiling}."""),
+    ("human", """Evaluate this {format_label} script (target ~{duration_sec}s spoken):
 
 Topic: {topic}
 Hook: {hook}
@@ -48,7 +48,9 @@ Hook: {hook}
 Full script:
 {full_script}
 
-CTA: {cta}"""),
+CTA: {cta}
+
+Actual word count (computed, do not estimate it yourself): {actual_words}"""),
 ])
 
 
@@ -61,6 +63,9 @@ def quality_gate_node(state: ShortsState) -> dict:
     llm = get_llm(cfg["agents"]["quality_gate"])
     chain = QUALITY_PROMPT | llm.with_structured_output(QualityResponse)
 
+    from agents.format_spec import format_spec
+    spec = format_spec(state)
+
     try:
         print("  Running quality check...")
         result: QualityResponse = chain.invoke({
@@ -68,6 +73,11 @@ def quality_gate_node(state: ShortsState) -> dict:
             "hook": state.get("hook", ""),
             "full_script": state.get("full_script", ""),
             "cta": state.get("cta", ""),
+            "format_label": spec["format_label"],
+            "duration_sec": spec["duration_sec"],
+            "word_floor": int(spec["word_target"] * 0.65),
+            "word_ceiling": int(spec["word_target"] * 1.15),
+            "actual_words": len(state.get("full_script", "").split()),
         })
 
         print(f"  Quality → hook:{result.hook_score}/10  pacing:{result.pacing_score}/10  "

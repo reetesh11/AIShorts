@@ -44,8 +44,19 @@ class MetadataOutput(TypedDict):
 
 class ShortsState(TypedDict):
     # ── Input
-    topic: str
+    topic: str                      # topic (movie mode) or project name (director mode)
     cfg: dict
+    mode: str                       # movie | director
+    art_style_override: str         # user-selected image style phrase ("" = let AI choose)
+    video_format: str               # short (9:16, ~60s) | long (16:9, up to 5 min)
+    target_duration_sec: int        # tentative video length chosen by the user
+    credits: list[dict]             # end-card credits: [{role, name}], empty = no credits
+
+    # ── Director mode input
+    screenplay_text: str            # raw free-form screenplay
+    music_path: str                 # background music track ("" = none)
+    music_bed: str                  # "auto" = synthesize an ambient bed at stitch time
+    narration_enabled: bool         # speak screenplay narration lines via TTS
 
     # ── Research agent
     research_summary: str
@@ -64,6 +75,7 @@ class ShortsState(TypedDict):
 
     # ── Screenplay agent (central plan)
     art_style: str
+    recurring_character: str        # character sheet repeated in every image prompt ("" = none)
     scene_plans: list[ScenePlan]
 
     # ── Image prompt agent

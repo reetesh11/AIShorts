@@ -10,23 +10,27 @@ from graph.state import ShortsState
 
 _POLLINATIONS_MAX_RETRIES = 5
 _POLLINATIONS_BACKOFF_BASE = 10   # seconds; doubles each retry
-_POLLINATIONS_WORKERS = 3         # parallel image requests
-_POLLINATIONS_START_STAGGER = 2.0 # seconds between each worker's first request
+_POLLINATIONS_WORKERS = 2         # parallel image requests (3 tripped 429s consistently)
+_POLLINATIONS_START_STAGGER = 3.0 # seconds between each request's start
+_MIN_VALID_IMAGE_BYTES = 1024     # resume cache: smaller files are treated as broken
 
 _NEGATIVE_PROMPT = "text,words,letters,watermark,logo,signature,blurry,distorted,deformed,ugly,low quality"
 
 
-def _generate_pollinations(prompt: str, img_path: Path, width: int, height: int, stagger: float = 0.0):
+def _generate_pollinations(prompt: str, img_path: Path, width: int, height: int,
+                           stagger: float = 0.0, seed: int | None = None):
     """Generate one image via Pollinations.ai (FLUX). Retries with backoff on 429."""
     if stagger > 0:
         time.sleep(stagger)
 
+    if seed is None:
+        seed = abs(hash(prompt)) % 99999
     url = (
         f"https://image.pollinations.ai/prompt/{quote(prompt)}"
         f"?width={width}&height={height}"
         f"&nologo=true&model=flux&enhance=true"
         f"&negative={quote(_NEGATIVE_PROMPT)}"
-        f"&seed={abs(hash(prompt)) % 99999}"
+        f"&seed={seed}"
     )
 
     delay = _POLLINATIONS_BACKOFF_BASE
@@ -72,6 +76,24 @@ def _generate_imagen(prompt: str, img_path: Path, model: str, aspect_ratio: str)
         raise RuntimeError("Imagen returned no images")
 
 
+def _fill_missing(results: list, errors: list[str]) -> list[str]:
+    """Keep the images list aligned with scene order: a failed scene reuses the
+    nearest successful image rather than shifting every later scene's pairing
+    with its audio."""
+    if all(r is None for r in results):
+        return []
+    filled: list[str] = []
+    for i, r in enumerate(results):
+        if r is None:
+            neighbors = [j for j, x in enumerate(results) if x is not None]
+            nearest = min(neighbors, key=lambda j: (abs(j - i), j > i))
+            errors.append(f"image_gen_agent: scene {i + 1} image failed — reusing scene {nearest + 1}'s image")
+            filled.append(results[nearest])
+        else:
+            filled.append(r)
+    return filled
+
+
 def image_gen_node(state: ShortsState) -> dict:
     cfg      = state["cfg"]
     img_cfg  = cfg["image_generation"]
@@ -90,6 +112,12 @@ def image_gen_node(state: ShortsState) -> dict:
 
     errors: list[str] = []
 
+    # One seed per run (style + character) so scenes share palette/rendering,
+    # and reruns reproduce — key for cross-scene character consistency
+    run_seed = abs(hash(
+        state.get("art_style", "") + state.get("recurring_character", "")
+    )) % 99999
+
     if provider == "pollinations":
         results: list[str | None] = [None] * len(prompts)
 
@@ -99,9 +127,13 @@ def image_gen_node(state: ShortsState) -> dict:
             img_w       = ip.get("width", width)  if isinstance(ip, dict) else width
             img_h       = ip.get("height", height) if isinstance(ip, dict) else height
             img_path    = output_dir / f"scene_{scene_id:02d}.png"
+            # Resume: a previous run (or retry) already produced this scene
+            if img_path.is_file() and img_path.stat().st_size >= _MIN_VALID_IMAGE_BYTES:
+                print(f"  Image {idx + 1}/{len(prompts)} (scene {scene_id}) already exists — reusing")
+                return idx, str(img_path)
             stagger     = idx * _POLLINATIONS_START_STAGGER
             print(f"  Generating image {idx + 1}/{len(prompts)} [pollinations] (scene {scene_id})...")
-            _generate_pollinations(prompt_text, img_path, img_w, img_h, stagger)
+            _generate_pollinations(prompt_text, img_path, img_w, img_h, stagger, seed=run_seed)
             return idx, str(img_path)
 
         with ThreadPoolExecutor(max_workers=_POLLINATIONS_WORKERS) as executor:
@@ -114,11 +146,11 @@ def image_gen_node(state: ShortsState) -> dict:
                 except Exception as e:
                     errors.append(f"image_gen_agent [image {i + 1}]: {e}")
 
-        generated_paths = [p for p in results if p is not None]
+        generated_paths = _fill_missing(results, errors)
 
     else:
         # Google Imagen: sequential (quota-conscious)
-        generated_paths = []
+        results = [None] * len(prompts)
         for i, ip in enumerate(prompts):
             prompt_text = ip["prompt"] if isinstance(ip, dict) else ip
             scene_id    = ip.get("scene_id", i + 1) if isinstance(ip, dict) else i + 1
@@ -131,12 +163,14 @@ def image_gen_node(state: ShortsState) -> dict:
                     model=img_cfg.get("model", "imagen-3.0-generate-002"),
                     aspect_ratio=img_cfg.get("aspect_ratio", "9:16"),
                 )
-                generated_paths.append(str(img_path))
+                results[i] = str(img_path)
             except Exception as e:
                 errors.append(f"image_gen_agent [image {i + 1}]: {e}")
 
             if i < len(prompts) - 1:
                 time.sleep(1)
+
+        generated_paths = _fill_missing(results, errors)
 
     result: dict = {"generated_images": generated_paths}
     if errors:
